@@ -1,0 +1,39 @@
+html, body, #root { height: 100%; }
+body { overflow: hidden; }
+.shell { display: flex; height: 100%; background: var(--bg); }
+.shell-body { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.shell-body.bottom { flex-direction: column; }
+.shell-views { flex: 1; min-width: 0; min-height: 0; position: relative; }
+.shell-views iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
+.shell-views iframe.hidden { visibility: hidden; }
+.shell-msg { padding: 2rem; }
+.divider { flex: none; position: relative; touch-action: none; }
+.divider.right { width: 12px; cursor: col-resize; margin-left: -12px; z-index: 1; }
+.divider.bottom { height: 12px; cursor: row-resize; margin-top: -12px; z-index: 1; }
+.divider::after { content: ''; position: absolute; border-radius: 2px; background: var(--border); }
+.divider.right::after { width: 4px; height: 40px; left: 4px; top: calc(50% - 20px); }
+.divider.bottom::after { height: 4px; width: 40px; top: 4px; left: calc(50% - 20px); }
+.divider:hover::after, body.resizing .divider::after { background: var(--accent); }
+body.resizing.rows { cursor: row-resize; }
+
+/* Dark on purpose: the command line agents choose their colors for a dark terminal */
+.term { flex: none; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-radius: 24px; background: #1e1f20; color: #e3e3e3; color-scheme: dark; }
+.shell-body.right .term { margin: 16px 16px 16px 0; }
+.shell-body.bottom .term { margin: 0 16px 16px 0; }
+.term-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 12px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; font-size: 13px; }
+.term-bar .icon-btn { color: #c4c7c5; }
+.term-bar .icon-btn:hover { background: rgba(227, 227, 227, .1); }
+.term-tab { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding: 0 4px 0 14px; border-radius: 16px; color: #c4c7c5; cursor: pointer; }
+.term-tab.active { background: #37393b; color: #fff; }
+.term-tab.ended { font-style: italic; opacity: .7; }
+.term-tab button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; }
+.term-tab button:hover { background: rgba(227, 227, 227, .15); }
+.term-bar .primary { min-height: 36px; padding: 0 16px; border: 0; border-radius: 18px; background: #a8c7fa; color: #062e6f; font-weight: 500; }
+.term-bar input[type='text'] { width: 9rem; height: 36px; padding: 0 12px; border: 1px solid #5f6368; border-radius: 10px; background: none; color: inherit; font: 12.5px var(--code); }
+.term-bar label { display: inline-flex; align-items: center; gap: 8px; color: #c4c7c5; }
+.term-bar .err { color: #f2b8b5; }
+.term-screens { flex: 1; min-height: 0; position: relative; }
+.term-screen { position: absolute; inset: 0; padding: 4px 8px 12px 20px; }
+.term-screen.hidden { visibility: hidden; }
+.term-empty { padding: 1rem 1.4rem; color: #c4c7c5; }
+.term-empty button { border: 0; background: none; color: #a8c7fa; }

@@ -1,0 +1,36 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`proposals > writes the prompt the agent receives 1`] = `
+"I reviewed the architecture of the project in CodeReViewer and I propose the changes below. Implement all of them.
+
+Rules:
+- Do only what is listed, plus what is needed for the code to keep compiling and the tests to keep passing.
+- After every rename, update all the imports, calls, references and tests that use the old name.
+- To rename or move a file, use \`git mv\` if the project is a git repository.
+- Follow the style and conventions of the existing code (modules, exports, names).
+- Do not commit, and do not touch the configuration of the project unless it is needed.
+- At the end, summarize in a few lines what you did and anything you could not do.
+
+## Files to rename
+- \`src/services/db.ts\` → \`src/services/database.ts\`
+
+## New files
+- \`src/services/audit.ts\`: Registra chi ha fatto cosa
+
+## Symbols to rename
+- method \`UserService.getUser\` in \`src/services/userService.ts\` (line 10, \`getUser(id: string)\`) → \`findUser\`
+
+## New methods, functions and classes
+- function \`recordAccess\` in \`src/services/audit.ts\`, signature \`recordAccess(userId: string): void\`
+  What it must do: Scrive una riga di log con l’utente letto
+- method \`UserService.countUsers\` in \`src/services/userService.ts\`
+  What it must do: Restituisce quanti utenti ci sono
+
+## New links between files
+\`A → B\` means that A must import and really use something from B (not an unused import).
+- \`src/routes/users.ts\` → \`src/services/audit.ts\`: chiama recordAccess in getUserHandler
+
+## Notes
+Usa i log esistenti.
+"
+`;

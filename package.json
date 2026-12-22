@@ -1,0 +1,90 @@
+{
+  "name": "codereviewer",
+  "version": "0.1.0",
+  "description": "Visual, local-first PR review: static analysis + diagrams, AI explanations with Claude",
+  "scripts": {
+    "build": "npm run build:server && npm run build:web",
+    "build:server": "tsc -p tsconfig.json",
+    "build:web": "vite build --config web/vite.config.ts",
+    "dev": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "fixture": "bash test/fixtures/make-fastify-repo.sh",
+    "postinstall": "node scripts/fix-pty.mjs",
+    "desktop": "npm run build && electron dist/desktop/main.js",
+    "desktop:start": "electron dist/desktop/main.js",
+    "desktop:pack": "npm run build && electron-builder --mac dir"
+  },
+  "keywords": [
+    "pr",
+    "code-review",
+    "uml",
+    "static-analysis"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "chokidar": "^4.0.3",
+    "commander": "^14.0.3",
+    "diff": "^9.0.0",
+    "diff2html": "^3.5.0",
+    "execa": "^10.2.1",
+    "fastify": "^5.12.8",
+    "mermaid": "^11.17.2",
+    "node-pty": "^1.1.0",
+    "open": "^11.0.4",
+    "ts-morph": "^28.0.0"
+  },
+  "devDependencies": {
+    "@dagrejs/dagre": "^3.1.5",
+    "@fontsource-variable/google-sans": "^5.3.5",
+    "@fontsource-variable/google-sans-code": "^5.3.3",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "@xyflow/react": "^12.12.1",
+    "dompurify": "^3.5.1",
+    "electron": "^41.7.1",
+    "electron-builder": "^26.18.0",
+    "highlight.js": "^11.13.0",
+    "marked": "^18.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^6.4.6",
+    "vitest": "^4.1.12"
+  },
+  "bin": {
+    "codereviewer": "dist/cli.js",
+    "codereviewer-hook": "dist/hook.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "dist/desktop/main.js",
+  "build": {
+    "appId": "local.codereviewer.desktop",
+    "productName": "CodeReViewer",
+    "files": [
+      "dist/**",
+      "package.json"
+    ],
+    "asar": false,
+    "directories": {
+      "output": "release"
+    },
+    "mac": {
+      "target": "dir",
+      "identity": null,
+      "category": "public.app-category.developer-tools"
+    }
+  }
+}

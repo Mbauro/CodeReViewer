@@ -1,0 +1,108 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`diagrams > generates a UML class diagram with member statuses 1`] = `
+"classDiagram
+  direction LR
+  class C_src_services_userService_ts_UserService["UserService"] {
+    -db: Db
+    +constructor(db: Db)
+    +listUsers()
+    +getUser(id: string)
+    +deleteUser(id: string)
+    +updateAvatar(id: string, url: string)
+  }
+  class M_src_routes_users_ts["users.ts"]
+  <<external>> M_src_routes_users_ts
+  class C_src_services_db_ts_Db["Db"]
+  <<external>> C_src_services_db_ts_Db
+  M_src_routes_users_ts ..> C_src_services_userService_ts_UserService : calls (changed)
+  C_src_services_userService_ts_UserService ..> C_src_services_db_ts_Db : calls (changed)
+  style C_src_services_userService_ts_UserService fill:#fff1e5,stroke:#d1700a,stroke-width:2px
+  style M_src_routes_users_ts fill:#ffffff,stroke:#afb8c1,stroke-width:1px
+  style C_src_services_db_ts_Db fill:#ffffff,stroke:#afb8c1,stroke-width:1px"
+`;
+
+exports[`diagrams > generates a flow for the new endpoint, highlighted as added 1`] = `
+"sequenceDiagram
+  autonumber
+  actor P0 as Client api.ts
+  participant P1 as Fastify POST /api/users/:id/avatar
+  participant P2 as users.ts
+  participant P3 as UserService
+  participant P4 as Db
+  rect rgba(46,160,67,0.18)
+    P0->>P1: POST /api/users/*/avatar (setAvatar)
+  end
+  rect rgba(46,160,67,0.18)
+    P1->>P2: uploadAvatarHandler()
+  end
+  rect rgba(46,160,67,0.18)
+    P2->>P3: updateAvatar()
+  end
+  rect rgba(46,160,67,0.18)
+    P3->>P3: getUser()
+  end
+  P3->>P4: find()
+  rect rgba(46,160,67,0.18)
+    P3->>P4: update()
+  end"
+`;
+
+exports[`diagrams > generates module and call graphs 1`] = `
+"flowchart LR
+  classDef added fill:#dafbe1,stroke:#1a7f37,color:#116329,stroke-width:2px
+  classDef removed fill:#ffebe9,stroke:#cf222e,color:#a40e26,stroke-width:2px
+  classDef modified fill:#fff1e5,stroke:#d1700a,color:#953800,stroke-width:2px
+  classDef unchanged fill:#f6f8fa,stroke:#8c959f,color:#24292f,stroke-width:1px
+  classDef context fill:#ffffff,stroke:#afb8c1,color:#57606a,stroke-width:1px,stroke-dasharray:4 3
+  m0["client/api.ts"]:::modified
+  m1["src/routes/users.ts"]:::modified
+  m2["src/server.ts"]:::context
+  m3["src/services/db.ts"]:::context
+  m4["src/services/userService.ts"]:::modified
+  m2 --> m1
+  m1 --> m4
+  m1 --> m3
+  m4 --> m3"
+`;
+
+exports[`diagrams > generates module and call graphs 2`] = `
+"flowchart LR
+  classDef added fill:#dafbe1,stroke:#1a7f37,color:#116329,stroke-width:2px
+  classDef removed fill:#ffebe9,stroke:#cf222e,color:#a40e26,stroke-width:2px
+  classDef modified fill:#fff1e5,stroke:#d1700a,color:#953800,stroke-width:2px
+  classDef unchanged fill:#f6f8fa,stroke:#8c959f,color:#24292f,stroke-width:1px
+  classDef context fill:#ffffff,stroke:#afb8c1,color:#57606a,stroke-width:1px,stroke-dasharray:4 3
+  subgraph f0["client/api.ts"]
+    s0["removeUser()"]:::removed
+    s1["setAvatar()"]:::added
+  end
+  subgraph f1["src/routes/users.ts"]
+    s2["getUserHandler()"]:::context
+    s3["route DELETE /users/:id"]:::removed
+    s4["uploadAvatarHandler()"]:::added
+    s5["usersRoutes()"]:::modified
+  end
+  subgraph f2["src/services/db.ts"]
+    s6["Db.find()"]:::context
+    s7["Db.remove()"]:::context
+    s8["Db.update()"]:::context
+  end
+  subgraph f3["src/services/userService.ts"]
+    s9["UserService.deleteUser()"]:::removed
+    s10["UserService.getUser()"]:::modified
+    s11["UserService.updateAvatar()"]:::added
+  end
+  s2 --> s10
+  s4 --> s11
+  s10 --> s6
+  s11 --> s10
+  s11 --> s8
+  s9 -.-> s7
+  s3 -.-> s9
+  linkStyle 1 stroke:#1a7f37,stroke-width:2.5px
+  linkStyle 3 stroke:#1a7f37,stroke-width:2.5px
+  linkStyle 4 stroke:#1a7f37,stroke-width:2.5px
+  linkStyle 5 stroke:#cf222e,stroke-width:2.5px
+  linkStyle 6 stroke:#cf222e,stroke-width:2.5px"
+`;
