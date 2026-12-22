@@ -1,12 +1,15 @@
 import type { ProjectModel } from '../model/types.js';
 import type { Proposal, ProposalOp } from '../model/proposal.js';
 import { fileOfId } from '../analysis/impact.js';
+import { editApplied } from '../analysis/codeEdit.js';
+import { unifiedPatch } from './patch.js';
 import { isSourcePath } from '../languages/nodejs/project.js';
 
 /** A proposal the UI sent that cannot be handed to the agent; the message is shown to the user. */
 export class ProposalError extends Error {}
 
 const MAX_OPS = 200;
+const MAX_CODE = 1_000_000;
 const IDENT = /^[A-Za-z_$][\w$]*$/;
 
 const fail = (message: string): never => { throw new ProposalError(message); };
@@ -68,6 +71,14 @@ export function validateProposal(raw: unknown, model: ProjectModel): Proposal {
           description: text(o.description, `Description of “${name}”`, 2000)!,
         };
       }
+      case 'editFile': {
+        const path = filePath(o.path, 'Edited file');
+        const { original, content } = o;
+        if (typeof original !== 'string' || typeof content !== 'string') return fail(`“${path}”: the edited code is missing`);
+        if (original.length > MAX_CODE || content.length > MAX_CODE) fail(`“${path}” is too large to be edited here`);
+        if (original === content) fail(`“${path}” has not been changed`);
+        return { id, kind: 'editFile', path, original, content };
+      }
       case 'addEdge':
         return { id, kind: 'addEdge', from: filePath(o.from, 'Link'), to: filePath(o.to, 'Link'), note: text(o.note, 'Note of the link', 1000, false) };
       default:
@@ -92,6 +103,7 @@ export function validateProposal(raw: unknown, model: ProjectModel): Proposal {
   }
 
   const known = (file: string) => exists(file) || ops.some((op) => op.kind === 'addFile' && op.path === file);
+  const edited = new Set<string>();
   const symbolNames = new Set<string>();
   const edges = new Set<string>();
   for (const op of ops) {
@@ -101,6 +113,10 @@ export function validateProposal(raw: unknown, model: ProjectModel): Proposal {
       if (model.symbols[renamedId(op.symbolId, op.to)]) fail(`“${op.to}” already exists in ${sym.file}`);
       if (symbolNames.has(op.symbolId)) fail(`“${sym.name}” is renamed twice`);
       symbolNames.add(op.symbolId);
+    } else if (op.kind === 'editFile') {
+      if (!exists(op.path)) fail(`“${op.path}” does not exist in the project`);
+      if (edited.has(op.path)) fail(`“${op.path}” is edited twice`);
+      edited.add(op.path);
     } else if (op.kind === 'addSymbol') {
       if (!known(op.file)) fail(`“${op.file}” exists neither in the project nor among the proposed files`);
       const id = symbolId(op.file, op);
@@ -131,12 +147,19 @@ function renamedId(id: string, to: string): string {
   return `${id.slice(0, dot > hash ? dot + 1 : hash + 1)}${to}`;
 }
 
-/** Is this operation visible in the code by now? A file renamed by the same proposal counts under both names. */
-export function fulfilled(op: ProposalOp, model: ProjectModel, ops: ProposalOp[]): boolean {
+/**
+ * Is this operation visible in the code by now? A file renamed by the same proposal counts under both names.
+ * `textOf` gives the current text of a file.
+ */
+export function fulfilled(op: ProposalOp, model: ProjectModel, ops: ProposalOp[], textOf: (file: string) => string | null | undefined): boolean {
   const names = (file: string) => [file, ...ops.flatMap((o) => (o.kind === 'renameFile' && o.path === file ? [o.to] : []))];
   const moved = (id: string) => names(fileOfId(id)).map((f) => `${f}${id.slice(fileOfId(id).length)}`);
   switch (op.kind) {
     case 'renameFile': return !model.modules[op.path] && !!model.modules[op.to];
+    case 'editFile': return names(op.path).some((f) => {
+      const now = textOf(f);
+      return typeof now === 'string' && editApplied(op.original, op.content, now);
+    });
     case 'addFile': return !!model.modules[op.path];
     case 'renameSymbol': return moved(op.symbolId).every((id) => !model.symbols[id]) && moved(renamedId(op.symbolId, op.to)).some((id) => !!model.symbols[id]);
     case 'addSymbol': return names(op.file).some((f) => !!model.symbols[symbolId(f, op)]);
@@ -151,10 +174,11 @@ export function fulfilled(op: ProposalOp, model: ProjectModel, ops: ProposalOp[]
 const KIND_LABEL = { function: 'function', method: 'method', class: 'class' } as const;
 
 /** The exact text handed to the agent. Deterministic, so the UI can show it before anything is sent. */
-export function proposalPrompt(p: Proposal, model: ProjectModel): string {
+export function proposalPrompt(p: Proposal, model: ProjectModel, about?: { head: string; base: string }): string {
   const of = <K extends ProposalOp['kind']>(kind: K) => p.ops.filter((op): op is Extract<ProposalOp, { kind: K }> => op.kind === kind);
   const out: string[] = [
     'I reviewed the architecture of the project in CodeReViewer and I propose the changes below. Implement all of them.',
+    ...(about ? [`They come from the review of \`${about.head}\`, checked out here, compared with \`${about.base}\`.`] : []),
     '',
     'Rules:',
     '- Do only what is listed, plus what is needed for the code to keep compiling and the tests to keep passing.',
@@ -182,6 +206,19 @@ export function proposalPrompt(p: Proposal, model: ProjectModel): string {
   section('New links between files', [
     ...(of('addEdge').length ? ['`A → B` means that A must import and really use something from B (not an unused import).'] : []),
     ...of('addEdge').map((op) => `- \`${op.from}\` → \`${op.to}\`${op.note ? `: ${op.note}` : ''}`),
+  ]);
+  const edits = of('editFile');
+  section('Code to change', [
+    ...(edits.length ? [
+      'I typed these changes by hand in CodeReViewer: they are not in the files yet. Apply them exactly as they are. If a file has changed in the meantime, apply the same changes to its current version.',
+      'Then update what depends on them (callers, types, tests), if needed.',
+    ] : []),
+    ...edits.flatMap((op) => {
+      const patch = unifiedPatch(op.path, op.original, op.content)?.patch ?? '';
+      // Longer than any fence inside the code
+      const fence = '`'.repeat(Math.max(3, ...[...patch.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+      return ['', `\`${op.path}\``, `${fence}diff`, patch.trimEnd(), fence];
+    }),
   ]);
   if (p.note) out.push('', '## Notes', p.note);
   return out.join('\n') + '\n';

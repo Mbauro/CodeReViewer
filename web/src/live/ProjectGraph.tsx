@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow, useStore, type Edge, type Node, type NodeProps } from '@xyflow/react';
+import { BaseEdge, Controls, getBezierPath, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow, useStore, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
 import type { ChangeStatus } from '../../../src/model/types';
 import type { GraphEdge, LiveFile } from '../../../src/model/live';
 import type { Pulse } from './store';
@@ -51,6 +51,7 @@ const FileNode = memo(function FileNode({ data }: NodeProps<Node<FileData>>) {
         {data.card && <span className="gdir">{splitPath(data.path).dir || 'project root'}</span>}
       </span>
       {data.mark?.isNew && <span className="gprop">New</span>}
+      {data.mark?.edited && <span className="gprop" title="You changed the code of this file">Edited</span>}
       {!!data.mark?.symbols && <span className="gprop" title="Methods and functions proposed in this file">+{data.mark.symbols}</span>}
       {data.pulse && (
         <span key={data.pulse.n} className="pulse">
@@ -81,6 +82,21 @@ const FolderNode = memo(function FolderNode({ data }: NodeProps<Node<FolderData>
 });
 
 const nodeTypes = { file: FileNode, folder: FolderNode };
+
+/** A link being proposed, always in sight: between files of one column it goes around them instead of behind. */
+function ProposedEdge({ id, sourceX, sourceY, targetX, targetY, data, style, markerEnd }: EdgeProps<Edge<{ width: number }>>) {
+  const width = data?.width ?? 0;
+  let path: string;
+  if (!width || targetX >= sourceX) [path] = getBezierPath({ sourceX, sourceY, sourcePosition: Position.Right, targetX, targetY, targetPosition: Position.Left });
+  else if (targetX + width <= sourceX - width) [path] = getBezierPath({ sourceX: sourceX - width, sourceY, sourcePosition: Position.Left, targetX: targetX + width, targetY, targetPosition: Position.Right });
+  else {
+    const end = targetX + width;
+    const bend = Math.max(sourceX, end) + 36 + Math.min(60, Math.abs(targetY - sourceY) / 4);
+    path = `M ${sourceX} ${sourceY} C ${bend} ${sourceY}, ${bend} ${targetY}, ${end} ${targetY}`;
+  }
+  return <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />;
+}
+const edgeTypes = { proposed: ProposedEdge };
 
 export interface GraphProps {
   files: LiveFile[];
@@ -225,10 +241,17 @@ function Graph(props: GraphProps) {
       return links.filter((e) => isLit(e) || column(e.to) === nearest.get(e.from)).map((e): Edge => {
         const proposed = p.proposedEdges.has(e.id);
         const lit = isLit(e);
+        // Like the drag that drew it, from the file that must use the other
+        if (proposed) {
+          return {
+            id: e.id, type: 'proposed', data: { width: CARD_W }, source: e.from, target: e.to, zIndex: 3, style: { stroke: PROPOSED, strokeWidth: 2, strokeDasharray: '6 4' },
+            markerEnd: { type: MarkerType.ArrowClosed, color: PROPOSED, width: 14, height: 14 },
+          };
+        }
         const faint = (p.faded?.(e.from) || p.faded?.(e.to)) ?? false;
         return {
           id: e.id, source: e.to, target: e.from, zIndex: lit ? 3 : 0,
-          style: { stroke: lit ? ACCENT : LINE, strokeWidth: lit ? 2 : 1.5, opacity: faint ? 0.3 : 1, strokeDasharray: proposed ? '6 4' : undefined },
+          style: { stroke: lit ? ACCENT : LINE, strokeWidth: lit ? 2 : 1.5, opacity: faint ? 0.3 : 1 },
         };
       });
     }
@@ -252,7 +275,7 @@ function Graph(props: GraphProps) {
       if (prev && !(hot && prev.zIndex !== 3)) continue;
       if (p.proposedEdges.has(e.id)) {
         out.set(id, {
-          id, source, target, zIndex: 3, style: { stroke: PROPOSED, strokeWidth: 1.8, strokeDasharray: '6 4' },
+          id, type: 'proposed', data: { width: source === e.from && target === e.to ? FILE_W : 0 }, source, target, zIndex: 3, style: { stroke: PROPOSED, strokeWidth: 1.8, strokeDasharray: '6 4' },
           markerEnd: { type: MarkerType.ArrowClosed, color: PROPOSED, width: 14, height: 14 },
         });
         continue;
@@ -301,7 +324,7 @@ function Graph(props: GraphProps) {
 
   return (
     <ReactFlow
-      nodes={nodes} edges={edges} nodeTypes={nodeTypes}
+      nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       // Links run over the folders and under the files, whose names stay readable
       zIndexMode="manual"
       fitView minZoom={0.1} maxZoom={2}

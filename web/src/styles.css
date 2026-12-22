@@ -92,6 +92,10 @@ button.project:hover { background: var(--high); }
 .m-content > .error { margin-bottom: 12px; }
 .m-body { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
 .m-body.review { grid-template-columns: minmax(250px, 340px) minmax(0, 1fr); gap: 16px; transition: opacity .15s; }
+.m-body.review.editing { grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); }
+.side .run { margin: 0 0 16px; background: var(--surface); }
+.side .run .op-icon { background: var(--low); }
+.plan > .notice { margin-top: 12px; padding: 12px 16px; }
 .m-body.review.busy { opacity: .5; pointer-events: none; }
 .surface { min-width: 0; background: var(--surface); border-radius: 24px; }
 .splitter { cursor: col-resize; touch-action: none; }
@@ -193,7 +197,7 @@ body.resizing iframe, body.resizing svg { pointer-events: none; }
 .nested { padding-left: 42px; }
 .now-dot { flex: none; width: 10px; height: 10px; margin: 0 9px; border-radius: 50%; background: var(--accent); }
 
-/* Plan */
+/* Changes drawn on the graph */
 .plan .panel-title { padding: 0 0 12px; }
 .plan > .sub { margin: 12px 0; }
 ul.ops { list-style: none; margin: 0; padding: 0; }
@@ -234,13 +238,22 @@ ul.ops .sub { display: block; }
 .add-symbol select { height: 44px; border-radius: 12px; }
 button.x { border: 0; background: none; padding: 0 6px; color: var(--muted); font-size: 18px; line-height: 1; }
 
+button.link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; }
+.op-patch { max-height: 260px; overflow: auto; margin: 8px 0 0; padding: 10px 0; border-radius: 12px; background: var(--bg); font-size: 12px; line-height: 18px; white-space: pre; overflow-wrap: normal; }
+.op-patch span { display: block; min-width: max-content; padding: 0 12px; }
+.op-patch .add { background: var(--added-soft); }
+.op-patch .del { background: var(--removed-soft); }
+.op-patch .at { color: var(--muted); }
+.code-editor .notice { margin: 0 20px 12px; padding: 12px 16px; }
+.code-editor .cm-deletedChunk .cm-chunkButtons button.undo-change { min-height: 20px; height: 20px; margin: 0; padding: 0 10px; border: 0; border-radius: 10px; font: 500 12px/20px inherit; font-family: inherit; color: var(--accent); background: var(--surface); }
+
 /* Review */
 .side { min-height: 0; overflow: auto; padding: 0 12px 16px; }
 .side .panel-title { padding: 10px 12px 14px; margin: 0 -12px; }
 .side .list { margin: 0 -12px; }
 .side h2 { margin: 18px 0 6px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--muted); }
 .side .item:hover:not([aria-pressed='true']) { background: var(--high); }
-.side .done { display: flex; color: var(--added); }
+.side .item .done { display: flex; color: var(--added); }
 .doc { display: flex; flex-direction: column; gap: 20px; overflow: auto; padding: 24px 28px 28px; }
 .doc > * { flex: none; min-width: 0; }
 .doc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }

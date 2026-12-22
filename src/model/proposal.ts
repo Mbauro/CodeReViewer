@@ -1,5 +1,5 @@
 /**
- * Changes the user draws on the live graph and hands to the agent. Paths are repo-relative, posix; they may name a
+ * Changes the user draws on the graph (of a live session or of a review) and hands to the agent. Paths are repo-relative, posix; they may name a
  * file that exists or one introduced by an `addFile` of the same proposal.
  */
 export type ProposalOp =
@@ -15,8 +15,18 @@ export type ProposalOp =
       /** What it must do */
       description: string;
     }
+  /** Code typed by the user in a file: the text it started from and the text wanted */
+  | { id: string; kind: 'editFile'; path: string; original: string; content: string }
   /** `from` must come to use `to` */
   | { id: string; kind: 'addEdge'; from: string; to: string; note?: string };
+
+/** What a code edit changes, for the user to check before sending it. */
+export interface CodeEditSummary {
+  patch: string;
+  additions: number;
+  deletions: number;
+  symbols: Array<{ name: string; status: 'added' | 'modified' | 'removed' }>;
+}
 
 export interface Proposal {
   ops: ProposalOp[];

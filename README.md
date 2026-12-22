@@ -34,11 +34,11 @@ npm link        # makes the `codereviewer` command available
 codereviewer /path/to/project     # opens the project in the desktop app (without a path: the current folder)
 ```
 
-Everything is in one window: the live graph, the plan, the branch / PR review and the terminals where you talk to the
+Everything is in one window: the live graph, the branch / PR review and the terminals where you talk to the
 agents. The command returns right away and the app stays open; if it is already running, the project opens in a new
 window of it. The desktop app is made for macOS.
 
-- **Live**, **Plan** and **Review**, in the bar on the left, are described below, each with its own local
+- **Live** and **Review**, in the bar on the left, are described below, each with its own local
   server; switching does not lose their state. *Review* is disabled when the folder is not in a git repository.
 - **Terminal**: closed until you open it from the bar on the left. A login shell in the project folder, on the right or at the bottom, with tabs (⌘T). **Start agent**
   types into the active terminal the command written next to it (`claude`, or `cursor-agent`…, remembered between
@@ -55,19 +55,29 @@ The terminal talks to the app over Electron IPC, not HTTP: no shell is reachable
 framed interfaces have no access to the terminal. The window loads local pages only; external links open in the
 browser.
 
-From the sources, or to have an app to put in the Dock:
+### As a Mac app
+
+```bash
+npm run desktop:install      # builds the app and puts CodeReViewer in the Applications folder
+```
+
+Then open it from Applications, Launchpad or Spotlight, and keep it in the Dock if you like: it opens the last project,
+or asks for a folder the first time. It is a copy of the code as it was when installed: quit it and run the command again to update
+it. It is signed for your Mac only; to give it to others it would need an Apple Developer certificate.
+
+From the sources, without installing:
 
 ```bash
 npm run desktop -- <project-folder>      # builds and opens the app (without a folder: the last project, or the folder picker)
 npm run desktop:start -- <folder>        # as above, without rebuilding
-npm run desktop:pack                     # creates release/mac-*/CodeReViewer.app (unsigned, for personal use)
+npm run desktop:pack                     # only creates release/mac-*/CodeReViewer.app, without installing it
 ```
 
 ### In the browser
 
 ```bash
 codereviewer /path/to/repo --browser     # Review, on the current branch
-codereviewer live /path/to/project       # Live and Plan
+codereviewer live /path/to/project       # Live
 ```
 
 The interfaces are the same, without the terminals. `--base`, `--head`, `--pr`, `--port`, `--no-open` and `--classic`
@@ -90,8 +100,9 @@ At the top you choose what to look at:
 - **Branch**: any local or remote branch. The changes are those made on the branch since it split from the
   *compared to* branch (the same meaning as a PR: merge-base). The comparison branch you choose is remembered for
   that repository.
-- **Include staged files**: only for the branch you are on, adds the files staged with `git add` and not committed
-  yet (unstaged changes stay out). To see *only* the staging area, choose the same branch as the comparison.
+- **With staged files / With all local changes / Commits only**: only for the branch you are on, what to add to its
+  commits: the files staged with `git add` (the default), everything on disk not committed yet, or nothing. To see *only* the staging
+  area, choose the same branch as the comparison.
 - **Pull requests**: lists the open PRs on GitHub (through `gh`); choose one to see it in the same graph.
 
 Remote branches are those already fetched: run `git fetch` to update them.
@@ -150,30 +161,6 @@ If during the session it is **git** that rewrites files (branch switch, pull, me
 not changes: they become the new baseline and a `git checkout` / `git pull` step appears in the history. Changes
 made before stay visible, and a commit does not make them disappear.
 
-### Proposing changes: from the graph to the agent
-
-Live mode is not only for watching. Open **Plan** in the bar on the left and draw the architecture you want on the
-map of the project, with the tools at the bottom:
-
-- **rename a file**: double-click its node (or *Rename file…* in its panel);
-- **add a file**: `+` in the header of a folder, or the *New file* tool with any path;
-- **link two files**: the *Link* tool, then the two files; or drag from the dot on the right edge of a file to another (`A → B` = “A must use B”);
-- **methods and functions**: the *Function* tool, then a file (or just click the file): rename the existing ones, or add a function, a method
-  or a class with an (optional) signature and a **description of what it must do**.
-
-Everything stays a **draft** (dashed blue on the graph, saved in the page storage): no file is touched. *View
-prompt* shows the exact text the agent will get. **Send to Claude Code** starts Claude Code in the background in
-the project folder (`claude -p`, so the `claude` CLI must be installed and logged in) and the graph shows, as
-always, the files it writes. The proposed elements become real as they appear in the code; the panel shows the output
-of the agent, how many proposals are done, and at the end the ones left out, which you can put back in the draft.
-*Stop* interrupts the agent. Later confirmations continue the same conversation, so the agent remembers what it
-already did. This agent is separate from the ones in the app's terminals.
-
-The agent runs with `--permission-mode acceptEdits`: file edits are accepted without asking, everything else (shell
-commands included) follows the permissions already configured for that project in Claude Code. Started from the
-Finder or the Dock, the app looks for `claude` in the `PATH` of your login shell; to use another executable:
-`CODEREVIEWER_CLAUDE_BIN=/path/to/claude`.
-
 ### Knowing which tool made the change (Claude Code)
 
 ```bash
@@ -185,15 +172,53 @@ hooks that notify the live session watching that folder: every step is labeled w
 and the node already pulses when the agent is about to write. The hook prints nothing, runs in the background and
 always exits with 0: if no live session is running it does nothing.
 
+## Editing: from what you are looking at to the agent
+
+*Live* and *Review* are not only for reading: press **Edit** and change what is on screen.
+
+**The code.** With a file (or an endpoint, in Review) open, its code becomes an editor in the same place: type what you
+want. The lines you change are marked, and each change can be undone on its own; *Structure* renames or adds functions
+without writing them. On **Done** the app recognizes what you changed (which functions, which lines) and lists it, ready
+to be sent. The files on disk are not touched: Claude Code gets the exact diff, applies it and updates what depends on it.
+
+**The diagram.** On the graph, use the tools at the bottom (*View options* → *Show the whole project* to reach files that are not in it):
+
+- **rename a file**: double-click its node (or *Rename file…* in its panel);
+- **add a file**: the *New file* tool with any path, or `+` in the header of a folder on the map of the whole project;
+- **link two files**: the *Link* tool, then the two files; or drag from the dot on the right edge of a file to another (`A → B` = “A must use B”);
+- **methods and functions**: the *Function* tool, then a file (or just click the file): rename the existing ones, or add a function, a method
+  or a class with an (optional) signature and a **description of what it must do**.
+
+Everything stays a **draft** (dashed blue on the graph, saved in the page storage): no file is touched. The draft
+belongs to what you are looking at: each comparison in Review (a branch and its base, or a pull request) has its own,
+and so does the live session of the project. **Done** shows the changes to send; closing the list keeps them, and *N changes to send* opens it again. *View
+prompt* shows the exact text the agent will get. **Send to Claude Code** starts Claude Code in the background in
+the project folder (`claude -p`, so the `claude` CLI must be installed and logged in) and in Live the graph shows, as
+always, the files it writes. The proposed elements become real as they appear in the code; the panel shows the output
+of the agent, how many proposals are done, and at the end the ones left out, which you can put back in the draft.
+*Stop* interrupts the agent. Later confirmations continue the same conversation, so the agent remembers what it
+already did. This agent is separate from the ones in the app's terminals.
+
+The agent runs with `--permission-mode acceptEdits`: file edits are accepted without asking, everything else (shell
+commands included) follows the permissions already configured for that project in Claude Code. Started from the
+Finder or the Dock, the app looks for `claude` in the `PATH` of your login shell; to use another executable:
+`CODEREVIEWER_CLAUDE_BIN=/path/to/claude`.
+
+In **Review**, Claude Code works on the files on disk, so the changes can be sent only when the branch (or the pull
+request) under review is the one checked out; for the others you can draw and see the prompt. When the agent ends, the
+comparison is made again **with all local changes**: the commits of the branch plus what is on disk, new source files
+included. The same choice is in the menu next to the branches. Live and Review never run two agents on the same project
+at once.
+
 ## Privacy
 
 - The server listens on `127.0.0.1` only, checks the `Host` header and accepts JSON bodies only.
 - The UI is prebuilt and served locally (Mermaid, diff2html, highlight.js and the Google Sans fonts are in the bundle): no CDN, no telemetry. The CSP of the page allows connections to the local origin only.
 - The base and head snapshots are extracted with `git archive` into temporary folders (removed when the analysis ends): the working tree, the index and the worktrees of the repository are not touched.
-- The only external call is to `api.anthropic.com`, **only** when you press *Explain*. Before the first send you can see exactly what is sent (the diff + a summary of the static analysis, never the whole repository).
+- The app itself calls only `api.anthropic.com`, and **only** when you press *Explain*. Before the first send you can see exactly what is sent (the diff + a summary of the static analysis, never the whole repository).
 - A key entered in the UI stays in the memory of the process and is never written to disk or to logs.
-- Pull requests contact GitHub through `gh` (the list) and `git fetch` (the chosen PR is fetched into `refs/codereviewer/`), that is, the remote of your repository. The staging area is only read.
-- In live mode nothing leaves the machine and the code of the watched project is only read, **until you confirm a proposal**: only then Claude Code is started, which edits the files and talks to Anthropic with your account and your permissions. Before confirming, *View prompt* shows exactly what it is given. The session publishes its port and token in a file readable only by your user in the system temporary folder (removed on exit): this is how the Claude Code hook finds it, and without that token the server rejects the events.
+- Pull requests contact GitHub through `gh` (the list) and `git fetch` (the chosen PR is fetched into `refs/codereviewer/`), that is, the remote of your repository. The staging area is only read; *With all local changes* works on a copy of it and leaves in `.git` only unreferenced objects, which `git gc` removes.
+- In Live and in Review the code of the project is only read, and nothing but *Explain* leaves the machine, **until you send the changes drawn on the diagram**: only then Claude Code is started, which edits the files and talks to Anthropic with your account and your permissions. Before sending, *View prompt* shows exactly what it is given. The session publishes its port and token in a file readable only by your user in the system temporary folder (removed on exit): this is how the Claude Code hook finds it, and without that token the server rejects the events.
 
 ## Language support
 
@@ -219,4 +244,4 @@ npm run dev -- <repo> --base main --head feature   # browser UI, server from sou
 npm run dev -- live <folder>                        # live mode from sources
 ```
 
-Layout: `src/git` (refs, snapshots, diff) · `src/languages` (adapters, incremental analysis) · `src/analysis` (comparison, route↔client, flows, impact) · `src/diagrams` (Mermaid generators) · `src/live` (session, watcher, hooks) · `src/desktop` (Electron app: windows, terminals, settings; `web/src/desktop` = the window) · `src/ai` (Claude) · `src/server` · `web/` (React + Vite; `web/src/live` = Live and Plan, graph with React Flow + dagre; `web/src/compare` = Review; `web/src/components` = shared parts).
+Layout: `src/git` (refs, snapshots, diff) · `src/languages` (adapters, incremental analysis) · `src/analysis` (comparison, route↔client, flows, impact) · `src/diagrams` (Mermaid generators) · `src/live` (session, watcher, hooks) · `src/desktop` (Electron app: windows, terminals, settings; `web/src/desktop` = the window) · `src/ai` (Claude) · `src/server` · `web/` (React + Vite; `web/src/live` = Live, the graph and its editor, with React Flow + dagre; `web/src/compare` = Review; `web/src/components` = shared parts).

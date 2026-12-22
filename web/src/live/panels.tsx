@@ -122,7 +122,7 @@ export function ProposalPanel({ path, rev, isNew, ops, addFirst, onAdd, onRemove
         {form.kind !== 'class' && <input className="mono" value={form.signature} placeholder="signature (optional)" aria-label="Signature" title="For example sendEmail(to: string): Promise<void>" spellCheck={false} onChange={(e) => setForm({ ...form, signature: e.target.value })} />}
         <textarea rows={3} value={form.description} placeholder="What it must do" aria-label="What it must do" onChange={(e) => setForm({ ...form, description: e.target.value })} />
         {formError && <div className="error">{formError}</div>}
-        <div className="row"><span className="spacer" /><button type="submit" className="btn tonal">Add to the plan</button></div>
+        <div className="row"><span className="spacer" /><button type="submit" className="btn tonal">Add</button></div>
       </form>
       </section>
       {!isNew && (

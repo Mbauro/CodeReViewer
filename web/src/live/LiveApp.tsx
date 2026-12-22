@@ -4,18 +4,18 @@ import type { ImpactSet, LiveRoute, TimelineEntry } from '../../../src/model/liv
 import type { DiffFocus } from '../components/DiffView';
 import { Splitter } from '../components/Splitter';
 import { clamp, useStoredNumber } from '../components/common';
-import { Icon, type IconName } from '../components/icons';
-import { Rail } from '../components/Rail';
+import { Icon } from '../components/icons';
 import { DepthSelect, FilterChips, IconButton, Mark, Popover, SearchBox, splitPath, Tabs, type Counts, type FilterKind } from '../components/ui';
-import { embedded, onMessageFrom, toHost, type LiveMode } from '../host';
+import { embedded, toHost } from '../host';
 import { useLiveStore } from './store';
 import { ProjectGraph } from './ProjectGraph';
-import { ProposalPanel, type FlowOrigin } from './panels';
+import { useGraphEditor } from './editor';
+import type { FlowOrigin } from './panels';
 import type { FileContext } from './describe';
 import { FileDetails, type FileTab } from './FileDetails';
 import { describeRoute, RouteFlow, useRouteFlow } from './RouteFlow';
-import { opFiles, overlay, useDraft } from './draft';
-import { AskDialog, PlanPanel, RunCard, type Ask } from './ProposalBar';
+import { opFiles } from './draft';
+import { PlanPanel, RunCard } from './ProposalBar';
 
 const MIN_MAIN = 420;
 const MIN_ASIDE = 320;
@@ -24,23 +24,19 @@ const DEFAULT_ASIDE = 420;
 const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const files = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
 
-const SOURCE_FILE = /\.(tsx?|jsx?|mts|cts|mjs|cjs)$/;
 const FLOW_LABELS = { after: 'Now', before: 'When the session started' };
 
-/** What the side panel shows; `home` is the activity in Live and the plan in Plan */
+/** What the side panel shows; `home` is the activity or, while editing, the changes drawn */
 type Shown = { kind: 'home' } | { kind: 'file'; path: string } | { kind: 'route'; id: string };
 type HomeTab = 'activity' | 'files' | 'endpoints';
-/** Tool of the Plan map */
-type Tool = 'select' | 'link' | 'function';
 const HOME: Shown = { kind: 'home' };
 const NO_OPS: never[] = [];
-
-const modeFromHash = (): LiveMode => (window.location.hash === '#plan' ? 'plan' : 'live');
+const NO_FILES: never[] = [];
+const NO_EDGES: never[] = [];
 
 export function LiveApp() {
   const store = useLiveStore();
   const state = store.state;
-  const [mode, setModeState] = useState<LiveMode>(modeFromHash);
   const [shownItem, setShownItem] = useState<Shown>(HOME);
   const [homeTab, setHomeTab] = useState<HomeTab>('activity');
   const [tab, setTab] = useState<FileTab>('overview');
@@ -54,50 +50,21 @@ export function LiveApp() {
   /** Step being looked at; null = now */
   const [at, setAt] = useState<number | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string> | null>(null);
-  /** In Live, the map of the whole project instead of what changed and what feels it */
+  /** The map of the whole project instead of what changed and what feels it */
   const [wholeProject, setWholeProject] = useState(false);
   const [relayout, setRelayout] = useState(0);
   const [asideOpen, setAsideOpen] = useState(true);
   const [asideWidth, setAsideWidth] = useStoredNumber('codereviewer.live.panelWidth', DEFAULT_ASIDE);
   const dragFrom = useRef(asideWidth);
-  const [tool, setTool] = useState<Tool>('select');
-  /** First end of the link being drawn with the Link tool */
-  const [linkFrom, setLinkFrom] = useState<string | null>(null);
-  /** Why the last link was not added */
-  const [linkNote, setLinkNote] = useState<string | null>(null);
-  const [ask, setAsk] = useState<Ask | null>(null);
   const [dismissedRun, setDismissedRun] = useState(() => localStorage.getItem('codereviewer.live.dismissedRun'));
-  const drafting = useDraft(state?.root);
-  const { draft, add: addOp, remove: removeOp } = drafting;
   const run = state?.run;
-  const planning = mode === 'plan';
-  const byImpact = !planning && !wholeProject;
+  const byImpact = !wholeProject;
 
-  /** Switches mode here; `goTo` also tells the desktop window, which draws the navigation */
-  const setMode = useCallback((m: LiveMode) => {
-    setModeState(m);
-    window.history.replaceState(null, '', m === 'plan' ? '#plan' : '#');
-    setShownItem(HOME);
-    setLinkFrom(null);
-    setTool('select');
-    setQuery('');
-    if (m === 'plan') setAt(null);
-  }, []);
-  useEffect(() => {
-    // A link or the address bar can switch mode without loading the page again
-    const onHash = () => setMode(modeFromHash());
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, [setMode]);
-  const goTo = (m: LiveMode) => { setMode(m); toHost({ app: 'codereviewer', type: 'mode', mode: m }); };
-  useEffect(() => (embedded ? onMessageFrom(() => window.parent, (m) => { if (m.type === 'mode') setMode(m.mode === 'plan' ? 'plan' : 'live'); }) : undefined), [setMode]);
-
-  // Drawn over the graph: what the agent has not done yet of the plan it is working on and, in Plan, the draft
-  const proposedOps = useMemo(
-    () => [...(run?.status === 'running' ? run.ops.filter((o) => !run.done.includes(o.id)) : NO_OPS), ...(planning ? draft.ops : NO_OPS)],
-    [run, draft.ops, planning],
-  );
-  const drawn = useMemo(() => overlay(state?.files ?? [], state?.edges ?? [], proposedOps), [state?.files, state?.edges, proposedOps]);
+  // What the agent has not done yet of the changes it is working on stays drawn over the graph
+  const pending = useMemo(() => (run?.status === 'running' ? run.ops.filter((o) => !run.done.includes(o.id)) : NO_OPS), [run]);
+  const editor = useGraphEditor({ draftKey: state ? `codereviewer.live.draft:${state.root}` : undefined, files: state?.files ?? NO_FILES, edges: state?.edges ?? NO_EDGES, pending });
+  const { editing, drawn, ops: proposedOps } = editor;
+  const { draft } = editor.drafting;
 
   // Large projects start with folders closed; a folder opens when something inside it is written
   useEffect(() => {
@@ -145,47 +112,15 @@ export function LiveApp() {
   const q = query.trim().toLowerCase();
   const faded = useCallback((path: string) => {
     if (q && !path.toLowerCase().includes(q)) return true;
-    if (planning || !filter) return false;
+    if (editing || !filter) return false;
     const status = shownState.statuses[path] ?? 'unchanged';
     return filter === 'impacted' ? status !== 'unchanged' || !distances[path] : status !== filter;
-  }, [q, filter, planning, shownState, distances]);
+  }, [q, filter, editing, shownState, distances]);
   const ctx: FileContext = useMemo(
     () => ({ files: drawn.files, edges: drawn.edges, statuses: shownState.statuses, distances, symbolDistances }),
     [drawn, shownState, distances, symbolDistances],
   );
 
-  const filePaths = useMemo(() => new Set(drawn.files.map((f) => f.path)), [drawn]);
-  const askRename = useCallback((path: string) => {
-    if (drawn.marks[path]?.isNew) return; // a proposed file is renamed by proposing it again
-    const current = draft.ops.find((o) => o.kind === 'renameFile' && o.path === path);
-    setAsk({
-      title: `Rename ${path}`, submit: 'Propose',
-      fields: [{ key: 'to', label: 'New path', value: current?.kind === 'renameFile' ? current.to : path }],
-      onSubmit: ({ to }) => {
-        if (to === path) { if (current) removeOp(current.id); return; }
-        if (!SOURCE_FILE.test(to) || to.startsWith('/') || to.split('/').some((s) => !s || s === '..' || s === '.')) return 'A path relative to the project is needed, with a source extension (.ts, .js…)';
-        if (filePaths.has(to)) return `“${to}” already exists`;
-        addOp({ kind: 'renameFile', path, to });
-      },
-    });
-  }, [drawn, draft.ops, addOp, removeOp, filePaths]);
-  const askNewFile = useCallback((folder: string) => {
-    setAsk({
-      title: 'New file', submit: 'Propose',
-      fields: [
-        { key: 'path', label: 'Path', value: folder === '.' ? '' : `${folder}/`, placeholder: 'src/services/audit.ts' },
-        { key: 'description', label: 'What it is for', multiline: true, optional: true },
-      ],
-      onSubmit: ({ path, description }) => {
-        if (!SOURCE_FILE.test(path) || path.startsWith('/') || path.split('/').some((s) => !s || s === '..' || s === '.')) return 'A path relative to the project is needed, with a source extension (.ts, .js…)';
-        if (filePaths.has(path)) return `“${path}” already exists`;
-        addOp({ kind: 'addFile', path, description: description || undefined });
-      },
-    });
-  }, [addOp, filePaths]);
-  const connect = useCallback((from: string, to: string) => {
-    if (!state?.edges.some((e) => e.from === from && e.to === to)) addOp({ kind: 'addEdge', from, to });
-  }, [state?.edges, addOp]);
   const dismissRun = useCallback(() => {
     if (!run) return;
     localStorage.setItem('codereviewer.live.dismissedRun', run.id);
@@ -213,32 +148,28 @@ export function LiveApp() {
     else if (path !== selected) setTab('overview');
     show({ kind: 'file', path });
   };
-  const onGraphSelect = (path: string): boolean => {
-    if (!planning || tool !== 'link') { openFile(path); return true; }
-    setLinkNote(null);
-    if (!linkFrom) setLinkFrom(path);
-    else {
-      if (state.edges.some((e) => e.from === linkFrom && e.to === path)) setLinkNote(`${splitPath(linkFrom).name} already uses ${splitPath(path).name}`);
-      else if (linkFrom !== path) connect(linkFrom, path);
-      setLinkFrom(null);
-    }
-    return false;
+  const toggleEditing = (on: boolean) => {
+    editor.setEditing(on);
+    setAt(null);
+    setAsideOpen(true);
+    // A file stays open, to be edited; when done, the list of the changes takes its place
+    if (!on || shownItem.kind === 'route') setShownItem(HOME);
   };
-  const pickTool = (t: Tool) => { setTool(t); setLinkFrom(null); setLinkNote(null); };
-  const toolHint = tool === 'link'
-    ? (linkFrom ? `Now select the file that ${splitPath(linkFrom).name} must use` : linkNote ?? 'Select the file that must use another one')
-    : tool === 'function' ? 'Select the file that gets the new function' : 'Double-click a file to rename it, or drag from its right edge to link it';
+  const onGraphSelect = (path: string): boolean => {
+    if (editing && editor.pick(path)) return false;
+    openFile(path);
+    return true;
+  };
   const showRun = run && (run.status === 'running' || dismissedRun !== run.id);
   const runCard = showRun && (
-    <RunCard run={run} log={state.runLog ?? []} onDismiss={dismissRun} onRestore={(ops) => { drafting.restore(ops); if (!planning) goTo('plan'); }}>
-      {planning && run.status === 'running' && <button type="button" className="btn tonal" onClick={() => goTo('live')}>Watch it live</button>}
-    </RunCard>
+    <RunCard run={run} log={state.runLog ?? []} onDismiss={dismissRun} onRestore={(ops) => { editor.drafting.restore(ops); editor.setProposing(true); }} />
   );
+  /** The changes to send take the place of the activity, until they are sent or put aside */
+  const changing = editing || (editor.proposing && draft.ops.length > 0);
   const project = state.root.split('/').pop() ?? state.root;
 
   return (
     <div className="m-app">
-      {!embedded && <Rail value={mode} onChange={(id) => setMode(id as LiveMode)} items={[{ id: 'live', label: 'Live', icon: 'live' }, { id: 'plan', label: 'Plan', icon: 'plan' }]} />}
       <div className="m-content">
         <header className="top">
           {embedded
@@ -248,7 +179,7 @@ export function LiveApp() {
           <span className="grow" />
           {!store.connected && <span className="status off">Disconnected, trying again…</span>}
           {store.connected && store.analyzing && <span className="status">Analyzing…</span>}
-          {embedded && !planning && (
+          {embedded && (
             <button type="button" className="btn outlined" title="Start again from the code as it is now (⇧⌘B)"
               onClick={() => { if (window.confirm('Start again from the code as it is now? The activity so far is cleared; your files and terminals are not touched.')) toHost({ app: 'codereviewer', type: 'new-baseline' }); }}>New baseline</button>
           )}
@@ -257,17 +188,15 @@ export function LiveApp() {
         <div className="m-body" style={{ gridTemplateColumns: asideOpen ? `minmax(${MIN_MAIN}px, 1fr) 16px ${asideWidth}px` : 'minmax(0, 1fr)' }}>
           <main className="surface graph-card">
             <div className="graph-bar">
-              {planning ? <span className="hint">{toolHint}</span> : <FilterChips counts={counts} value={filter} onChange={setFilter} />}
+              {editing ? <span className="hint">{editor.hint}</span> : <FilterChips counts={counts} value={filter} onChange={setFilter} />}
               <span className="grow" />
-              {!planning && <DepthSelect value={depth} max={state.impact.maxDepth} onChange={setDepth} />}
+              <DepthSelect value={depth} max={state.impact.maxDepth} onChange={setDepth} />
+              {editor.changesButton(() => show(HOME))}
+              {!(asideOpen && shownItem.kind === 'file') && editor.button(toggleEditing)}
               <Popover icon="tune" label="View options">
-                {!planning && (
-                  <>
-                    <label><input type="checkbox" checked={wholeProject} onChange={(e) => setWholeProject(e.target.checked)} /> Show the whole project</label>
-                    <label title="Centers the map on the file being written"><input type="checkbox" checked={follow} disabled={!wholeProject} onChange={(e) => setFollow(e.target.checked)} /> Follow the agent on the map</label>
-                    <label><input type="checkbox" checked={scope === 'last'} disabled={at !== null} onChange={(e) => setScope(e.target.checked ? 'last' : 'session')} /> Impact of the last change only</label>
-                  </>
-                )}
+                <label><input type="checkbox" checked={wholeProject} onChange={(e) => setWholeProject(e.target.checked)} /> Show the whole project</label>
+                <label title="Centers the map on the file being written"><input type="checkbox" checked={follow} disabled={!wholeProject} onChange={(e) => setFollow(e.target.checked)} /> Follow the agent on the map</label>
+                <label><input type="checkbox" checked={scope === 'last'} disabled={at !== null} onChange={(e) => setScope(e.target.checked ? 'last' : 'session')} /> Impact of the last change only</label>
                 <button type="button" className="btn text" onClick={() => setRelayout((n) => n + 1)}>Rearrange the graph</button>
               </Popover>
               <IconButton icon="panel" label={asideOpen ? 'Hide the side panel' : 'Show the side panel'} pressed={asideOpen} onClick={() => setAsideOpen((o) => !o)} />
@@ -284,20 +213,13 @@ export function LiveApp() {
                 </div>
               )}
               <ProjectGraph
-                arrange={byImpact ? 'impact' : 'folders'} editing={planning} marks={drawn.marks} proposedEdges={drawn.proposedEdges} onConnect={connect} onRename={askRename} onAddFile={askNewFile}
+                arrange={byImpact ? 'impact' : 'folders'} {...editor.graph}
                 files={shown.files} edges={shown.edges} autoFit={byImpact} statuses={shownState.statuses} distances={distances} faded={faded}
-                pulses={store.pulses} stepped={stepped} selected={linkFrom ?? selected} collapsed={collapsed} onToggleFolder={toggleFolder}
-                onSelect={onGraphSelect} focus={follow && at === null && !planning ? store.lastTouch : null} relayout={relayout}
+                pulses={store.pulses} stepped={stepped} selected={editor.linkFrom ?? selected} collapsed={collapsed} onToggleFolder={toggleFolder}
+                onSelect={onGraphSelect} focus={follow && at === null && !editing ? store.lastTouch : null} relayout={relayout}
               />
             </div>
-            {planning && (
-              <div className="toolbar" role="group" aria-label="Tools">
-                {([['select', 'select', 'Select'], ['link', 'link', 'Link'], ['function', 'function', 'Function']] as Array<[Tool, IconName, string]>).map(([id, icon, label]) => (
-                  <button key={id} type="button" aria-pressed={tool === id} onClick={() => pickTool(id)}><Icon name={icon} />{label}</button>
-                ))}
-                <button type="button" onClick={() => askNewFile('.')}><Icon name="plus" />New file</button>
-              </div>
-            )}
+            {editor.toolbar}
           </main>
 
           {asideOpen && (
@@ -309,22 +231,22 @@ export function LiveApp() {
               <aside className="surface panel" aria-label="Details">
                 {shownItem.kind === 'file' && (
                   <>
-                    <PanelHeader path={shownItem.path} onBack={() => setShownItem(HOME)} additions={state.files.find((f) => f.path === shownItem.path)} />
-                    {planning
-                      ? <div className="details-body">{filePaths.has(shownItem.path) && <ProposalPanel key={`${shownItem.path}:${tool}`} addFirst={tool === 'function'} path={shownItem.path} rev={rev} isNew={!!drawn.marks[shownItem.path]?.isNew} ops={draft.ops} onAdd={drafting.add} onRemove={drafting.remove} onRenameFile={() => askRename(shownItem.path)} />}</div>
+                    <PanelHeader path={shownItem.path} onBack={() => setShownItem(HOME)} additions={state.files.find((f) => f.path === shownItem.path)}>{editor.button(toggleEditing)}</PanelHeader>
+                    {editing
+                      ? editor.filePanel(shownItem.path, rev)
                       : drawn.marks[shownItem.path]?.isNew
                         ? <div className="details-body"><p className="lead">Claude Code has not created this file yet.</p></div>
                         : <FileDetails path={shownItem.path} rev={rev} ctx={ctx} tab={tab} onTab={setTab} focus={focus} origin={origin} onOrigin={setOrigin} onOpen={openFile} />}
                   </>
                 )}
                 {shownItem.kind === 'route' && <RoutePanel id={shownItem.id} rev={rev} route={state.routes.find((r) => r.id === shownItem.id)} distance={routeDistances[shownItem.id]} onBack={() => setShownItem(HOME)} onOpen={openFile} />}
-                {shownItem.kind === 'home' && planning && (
+                {shownItem.kind === 'home' && changing && (
                   <div className="details-body">
                     {runCard}
-                    {(!showRun || draft.ops.length > 0) && <PlanPanel draft={draft} busyAgent={run?.status === 'running'} onRemove={drafting.remove} onNote={drafting.setNote} onClear={drafting.clear} onSubmitted={drafting.clear} />}
+                    {(!showRun || draft.ops.length > 0) && <PlanPanel draft={draft} busyAgent={run?.status === 'running'} onRemove={editor.drafting.remove} onNote={editor.drafting.setNote} onClear={editor.drafting.clear} onSubmitted={editor.drafting.clear} onClose={editing ? undefined : () => editor.setProposing(false)} />}
                   </div>
                 )}
-                {shownItem.kind === 'home' && !planning && (
+                {shownItem.kind === 'home' && !changing && (
                   <>
                     <header className="panel-title"><h1>Activity</h1><p>Compared with the code at {time(state.startedAt)}</p></header>
                     {runCard && <div className="panel-run">{runCard}</div>}
@@ -357,7 +279,7 @@ export function LiveApp() {
           )}
         </div>
       </div>
-      {ask && <AskDialog ask={ask} onClose={() => setAsk(null)} />}
+      {editor.dialog}
     </div>
   );
 }
@@ -371,13 +293,14 @@ export function Delta({ file }: { file: { additions: number; deletions: number }
   return <span className="sub nowrap">+{file.additions} −{file.deletions}</span>;
 }
 
-function PanelHeader({ path, onBack, additions }: { path: string; onBack: () => void; additions?: { additions: number; deletions: number } }) {
+function PanelHeader({ path, onBack, additions, children }: { path: string; onBack: () => void; children?: React.ReactNode; additions?: { additions: number; deletions: number } }) {
   const { name, dir } = splitPath(path);
   return (
     <header className="panel-head">
       <IconButton icon="back" label="Back" onClick={onBack} />
       <span className="grow two-lines" title={path}><h2 className="ellipsis">{name}</h2><span className="sub ellipsis">{dir || 'project root'}</span></span>
       {additions && additions.additions + additions.deletions > 0 && <Delta file={additions} />}
+      {children}
     </header>
   );
 }

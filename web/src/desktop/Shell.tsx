@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { DesktopBridge, DesktopProject } from '../../../src/model/desktop';
 import { clamp, useStoredNumber } from '../components/common';
 import { Rail, RailButton } from '../components/Rail';
-import { onMessageFrom, type HostMessage, type LiveMode } from '../host';
+import { onMessageFrom, type HostMessage } from '../host';
 import { TerminalPanel } from './TerminalPanel';
 
-/** Live and Plan are two modes of the same framed interface */
-type Tab = LiveMode | 'review';
+type Tab = 'live' | 'review';
 type Dock = 'right' | 'bottom';
 const DOCK_KEY = 'codereviewer.desktop.dock';
 const OPEN_KEY = 'codereviewer.desktop.termOpen';
@@ -55,7 +54,6 @@ export function Shell({ bridge }: { bridge: DesktopBridge }) {
   const [termStarted, setTermStarted] = useState(termOpen);
   const liveFrame = useRef<HTMLIFrameElement>(null);
   const reviewFrame = useRef<HTMLIFrameElement>(null);
-  const tabRef = useRef<Tab>('live');
   const defaults = { right: Math.round(window.innerWidth * 0.36), bottom: Math.round(window.innerHeight * 0.36) };
   const [width, setWidth] = useStoredNumber('codereviewer.desktop.termWidth', defaults.right);
   const [height, setHeight] = useStoredNumber('codereviewer.desktop.termHeight', defaults.bottom);
@@ -70,10 +68,7 @@ export function Shell({ bridge }: { bridge: DesktopBridge }) {
   const setSize = dock === 'right' ? setWidth : setHeight;
   const room = (dock === 'right' ? window.innerWidth - 88 : window.innerHeight) - MIN_VIEW;
   const changeDock = (d: Dock) => { setDock(d); localStorage.setItem(DOCK_KEY, d); };
-  const sendMode = () => {
-    if (tabRef.current !== 'review') liveFrame.current?.contentWindow?.postMessage({ app: 'codereviewer', type: 'mode', mode: tabRef.current } satisfies HostMessage, '*');
-  };
-  const openTab = (t: Tab) => { setTab(t); tabRef.current = t; if (t === 'review') setReviewOpened(true); else sendMode(); };
+  const openTab = (t: Tab) => { setTab(t); if (t === 'review') setReviewOpened(true); };
   const toggleTerm = (open: boolean) => {
     setTermOpen(open);
     if (open) setTermStarted(true);
@@ -81,12 +76,11 @@ export function Shell({ bridge }: { bridge: DesktopBridge }) {
   };
 
   useEffect(() => bridge.onMenu((action) => { if (action === 'new-terminal') { setTermOpen(true); setTermStarted(true); } }), [bridge]);
-  // The framed interfaces can only switch mode and ask for the two File menu commands
+  // The framed interfaces can only ask for the two File menu commands
   useEffect(() => {
     const receive = (m: HostMessage) => {
       if (m.type === 'open-project') void bridge.openProject();
       else if (m.type === 'new-baseline') void bridge.newBaseline();
-      else { setTab(m.mode); tabRef.current = m.mode; }
     };
     const offs = [liveFrame, reviewFrame].map((f) => onMessageFrom(() => f.current?.contentWindow, receive));
     return () => offs.forEach((off) => off());
@@ -96,7 +90,6 @@ export function Shell({ bridge }: { bridge: DesktopBridge }) {
     <div className="shell">
       <Rail value={tab} onChange={(id) => openTab(id as Tab)} items={[
         { id: 'live', label: 'Live', icon: 'live' },
-        { id: 'plan', label: 'Plan', icon: 'plan' },
         { id: 'review', label: 'Review', icon: 'review', disabled: project && !project.reviewUrl ? 'This folder is not in a git repository: there is nothing to compare' : undefined },
       ]}>
         <RailButton item={{ id: 'terminal', label: 'Terminal', icon: 'terminal' }} active={termOpen} onClick={() => toggleTerm(!termOpen)} />
@@ -106,7 +99,7 @@ export function Shell({ bridge }: { bridge: DesktopBridge }) {
         <div className="shell-views">
           {error && <div className="shell-msg"><div className="error">Could not open the project: {error}</div></div>}
           {!project && !error && <div className="shell-msg muted">Analyzing the project…</div>}
-          {project && <iframe key={project.liveSession} ref={liveFrame} title="Live and Plan" src={project.liveUrl} onLoad={sendMode} className={tab === 'review' ? 'hidden' : ''} />}
+          {project && <iframe key={project.liveSession} ref={liveFrame} title="Live" src={project.liveUrl} className={tab === 'review' ? 'hidden' : ''} />}
           {project?.reviewUrl && reviewOpened && <iframe ref={reviewFrame} title="Review" src={project.reviewUrl} className={tab === 'review' ? '' : 'hidden'} />}
         </div>
         {termOpen && (

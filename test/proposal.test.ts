@@ -108,6 +108,19 @@ describe('proposals', () => {
     expect(withoutOp(ops, 'b').map((o) => o.id)).toEqual(['a', 'c', 'e']);
   });
 
+  it('draws again what the changes on screen removed', () => {
+    const { files, edges } = live.state();
+    const edge = edges.find((e) => e.from === routes && e.to === service)!;
+    const drawn = overlay(
+      files.map((f) => (f.path === 'src/services/db.ts' ? { ...f, status: 'removed' } : f)), edges.map((e) => (e === edge ? { ...e, status: 'removed' } : e)),
+      [{ id: 'x', kind: 'addFile', path: 'src/services/db.ts' }, { id: 'y', kind: 'addEdge', from: routes, to: service }],
+    );
+    expect(drawn.files).toHaveLength(files.length);
+    expect(drawn.marks['src/services/db.ts'].isNew).toBe(true);
+    expect([...drawn.proposedEdges]).toEqual([edge.id]);
+    expect(drawn.edges.filter((e) => e.id === edge.id)).toEqual([expect.objectContaining({ status: 'unchanged' })]);
+  });
+
   it('runs the agent, follows what it writes and reports which operations are done', async () => {
     const from = events.length;
     const run = live.startRun({ ops, note: 'Usa i log esistenti.' });
@@ -135,7 +148,7 @@ describe('proposals', () => {
     live.notify(['src/services/db.ts', 'src/services/database.ts', service, routes]);
     await live.flush();
     const model = live.model;
-    expect(ops.filter((op) => !fulfilled(op, model, ops)).map((o) => o.id)).toEqual([]);
+    expect(ops.filter((op) => !fulfilled(op, model, ops, () => null)).map((o) => o.id)).toEqual([]);
     expect(live.state().run!.done).toEqual(ops.map((o) => o.id));
   });
 

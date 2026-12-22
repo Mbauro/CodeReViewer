@@ -1,7 +1,7 @@
 import type { Diagram, FlowView, FunctionFlowView, ReviewData, SymbolChange } from '../../src/model/review';
 import type { CodeNavigation } from '../../src/model/navigation';
 import type { CodeSymbol } from '../../src/model/types';
-import type { AgentRun, Proposal } from '../../src/model/proposal';
+import type { AgentRun, CodeEditSummary, Proposal, RunLine } from '../../src/model/proposal';
 import type { ComparisonView, CompareRefs, CompareSelection, PullRequestOption } from '../../src/model/compare';
 
 export type { ReviewData };
@@ -36,9 +36,12 @@ export const api = {
     return view;
   },
   liveFile: (path: string) => fetch(`/api/live/file?path=${encodeURIComponent(path)}${c()}`).then((r) => json<{ symbols: SymbolChange[]; uml: Diagram; all?: CodeSymbol[] }>(r)),
-  proposalPreview: (p: Proposal) => post('/api/live/proposal/preview', p).then((r) => json<{ prompt: string; chars: number }>(r)),
-  submitProposal: (p: Proposal) => post('/api/live/proposal', p).then((r) => json<AgentRun>(r)),
-  stopRun: () => post('/api/live/run/stop', {}).then((r) => json<{ ok: boolean }>(r)),
+  describeEdit: (path: string, original: string, content: string) => post('/api/edit/describe', { path, original, content }).then((r) => json<CodeEditSummary>(r)),
+  proposalPreview: (p: Proposal) => post('/api/live/proposal/preview', { ...p, c: comparison }).then((r) => json<{ prompt: string; chars: number }>(r)),
+  submitProposal: (p: Proposal) => post('/api/live/proposal', { ...p, c: comparison }).then((r) => json<AgentRun>(r)),
+  /** The last run on the comparison on screen (a live session sends its own as events) */
+  run: () => fetch(`/api/live/run?${c()}`).then((r) => json<{ run?: AgentRun; log: RunLine[] }>(r)),
+  stopRun: () => post('/api/live/run/stop', { c: comparison }).then((r) => json<{ ok: boolean }>(r)),
   liveFlow: (routeId: string) => fetch(`/api/live/flow?routeId=${encodeURIComponent(routeId)}${c()}`).then((r) => json<FlowView>(r)),
   /** Calls made from a function: the one around a line of a file, or the one with a given id. */
   functionFlow: (at: { id: string } | { path: string; line: number }, side: 'base' | 'head', depth: number, expanded: string[]) => {

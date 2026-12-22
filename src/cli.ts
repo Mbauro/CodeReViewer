@@ -16,7 +16,7 @@ import { launchDesktop, needsBrowser } from './desktop/launch.js';
 const program = new Command()
   .name('codereviewer')
   .enablePositionalOptions() // options after a subcommand belong to it (both have --port)
-  .description('Opens a project in the desktop app: live graph, plan, review of branches and pull requests, terminals. With --browser, or when a comparison is named (--base, --head, --pr), opens the review in the browser. Runs locally.')
+  .description('Opens a project in the desktop app: live graph, review of branches and pull requests, terminals. With --browser, or when a comparison is named (--base, --head, --pr), opens the review in the browser. Runs locally.')
   .argument('[folder]', 'project folder', '.')
   .option('--browser', 'open the review in the browser instead of the desktop app')
   .option('-b, --base <ref>', 'base branch/commit (default: origin/HEAD, main or master)')

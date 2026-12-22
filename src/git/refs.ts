@@ -11,6 +11,8 @@ export interface ResolvedRefs {
   title?: string;
   /** Compare against the staging area (index) of the working tree instead of the head commit */
   staged?: boolean;
+  /** Set when the changes on disk are included: `headSha` is then a tree with them, and this is the commit they are on */
+  commit?: string;
   /** Pull request number, when the comparison is a PR */
   pr?: number;
 }

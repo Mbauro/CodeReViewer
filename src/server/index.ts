@@ -13,9 +13,13 @@ import { ProposalError, validateProposal } from '../live/proposal.js';
 import { parseHookPayload } from '../live/hooks.js';
 import { timingSafeEqual } from 'node:crypto';
 import type { LiveEvent } from '../model/live.js';
+import type { Proposal } from '../model/proposal.js';
+import type { ProjectModel } from '../model/types.js';
 import type { CompareSelection } from '../model/compare.js';
 import { fileView, flowView, type Workspace } from '../compare/workspace.js';
 import { flowQuery, functionFlowView } from '../analysis/functionFlow.js';
+import { describeCodeEdit } from '../analysis/codeEdit.js';
+import { isSourcePath } from '../languages/nodejs/project.js';
 import { diffTarget } from '../git/diff.js';
 import { listPullRequests } from '../git/refs.js';
 import { reviewNavigation } from '../compare/definitions.js';
@@ -165,6 +169,17 @@ function reviewRoutes(app: FastifyInstance, get: (req: AnyRequest) => ReviewResu
   });
 }
 
+/** The proposal in a request, checked against the code it is about; answers the request itself when it is not valid. */
+function readProposal(req: { body: unknown }, reply: FastifyReply, model: ProjectModel): Proposal | null {
+  try {
+    return validateProposal(req.body, model);
+  } catch (err) {
+    if (!(err instanceof ProposalError)) throw err;
+    void reply.code(400).send({ error: err.message });
+    return null;
+  }
+}
+
 /** Browsing a repository: pick a branch or a pull request, get its comparison as a project graph. */
 function compareRoutes(app: FastifyInstance, ws: Workspace) {
   const of = (req: AnyRequest) => ws.get(req.query?.c ?? (typeof req.body?.c === 'string' ? req.body.c : undefined));
@@ -185,8 +200,8 @@ function compareRoutes(app: FastifyInstance, ws: Workspace) {
   app.post('/api/compare/select', async (req: AnyRequest, reply) => {
     const b = req.body ?? {};
     let sel: CompareSelection;
-    if (b.kind === 'pr' && Number.isInteger(b.number)) sel = { kind: 'pr', number: b.number as number };
-    else if (b.kind === 'branch' && typeof b.head === 'string' && typeof b.base === 'string') sel = { kind: 'branch', head: b.head, base: b.base, staged: b.staged === true };
+    if (b.kind === 'pr' && Number.isInteger(b.number)) sel = { kind: 'pr', number: b.number as number, uncommitted: b.uncommitted === true };
+    else if (b.kind === 'branch' && typeof b.head === 'string' && typeof b.base === 'string') sel = { kind: 'branch', head: b.head, base: b.base, staged: b.staged === true, uncommitted: b.uncommitted === true };
     else return reply.code(400).send({ error: 'invalid selection' });
     try {
       return await ws.select(sel);
@@ -207,6 +222,43 @@ function compareRoutes(app: FastifyInstance, ws: Workspace) {
     if (!review) return none(reply);
     return flowView(review, req.query.routeId ?? '') ?? reply.code(404).send({ error: 'unknown route' });
   });
+
+  // Changes drawn on the graph of a comparison, as in a live session
+  app.post('/api/live/proposal/preview', async (req: AnyRequest, reply) => {
+    const review = of(req);
+    if (!review) return none(reply);
+    const proposal = readProposal(req, reply, review.head);
+    if (!proposal) return reply;
+    const prompt = ws.prompt(review, proposal);
+    return { prompt, chars: prompt.length };
+  });
+
+  app.post('/api/live/proposal', async (req: AnyRequest, reply) => {
+    const review = of(req);
+    if (!review) return none(reply);
+    const proposal = readProposal(req, reply, review.head);
+    if (!proposal) return reply;
+    try {
+      return await ws.startRun(review, proposal);
+    } catch (err) {
+      if (err instanceof RunBusyError || err instanceof ProposalError) return reply.code(409).send({ error: err.message });
+      throw err;
+    }
+  });
+
+  app.get('/api/live/run', async (req: AnyRequest, reply) => {
+    const review = of(req);
+    return review ? ws.runOf(review) : none(reply);
+  });
+
+  app.post('/api/live/run/stop', async (req: AnyRequest, reply) => {
+    const review = of(req);
+    if (!review) return none(reply);
+    ws.stopRun(review);
+    return { ok: true };
+  });
+
+  app.addHook('onClose', async () => ws.close());
 
   return of;
 }
@@ -264,15 +316,7 @@ function liveRoutes(app: FastifyInstance, live: LiveSession) {
   });
 
   // Changes drawn on the graph: `preview` shows the exact prompt, `proposal` starts Claude Code on it
-  const proposalOf = (req: FastifyRequest, reply: FastifyReply) => {
-    try {
-      return validateProposal(req.body, live.model);
-    } catch (err) {
-      if (!(err instanceof ProposalError)) throw err;
-      void reply.code(400).send({ error: err.message });
-      return null;
-    }
-  };
+  const proposalOf = (req: FastifyRequest, reply: FastifyReply) => readProposal(req, reply, live.model);
 
   app.post('/api/live/proposal/preview', async (req, reply) => {
     const proposal = proposalOf(req, reply);
@@ -308,7 +352,7 @@ function liveRoutes(app: FastifyInstance, live: LiveSession) {
 }
 
 export async function startServer(opts: ServerOptions) {
-  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
+  const app = Fastify({ logger: false, bodyLimit: 16 * 1024 * 1024 });
 
   // Loopback only + Host check against DNS rebinding; JSON bodies only (forces CORS preflight, which we never grant).
   app.addHook('onRequest', async (req, reply) => {
@@ -320,6 +364,12 @@ export async function startServer(opts: ServerOptions) {
   });
 
   app.get('/api/mode', async () => ({ mode: opts.live ? 'live' : opts.workspace ? 'compare' : 'review' }));
+  // What the code typed in a file changes, compared with what it was
+  app.post('/api/edit/describe', async (req: AnyRequest, reply) => {
+    const { path: file, original, content } = req.body ?? {};
+    if (typeof file !== 'string' || !isSourcePath(file) || typeof original !== 'string' || typeof content !== 'string') return reply.code(400).send({ error: 'invalid edit' });
+    return describeCodeEdit(file, original, content);
+  });
   const { review, workspace } = opts;
   if (opts.live) liveRoutes(app, opts.live);
   else if (workspace) reviewRoutes(app, compareRoutes(app, workspace), opts.apiKey);

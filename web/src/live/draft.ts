@@ -11,11 +11,10 @@ export interface Draft {
 export type NewOp = ProposalOp extends infer O ? (O extends ProposalOp ? Omit<O, 'id'> : never) : never;
 
 const EMPTY: Draft = { ops: [], note: '' };
-const key = (root: string) => `codereviewer.live.draft:${root}`;
 
-function load(root: string): Draft {
+function load(key: string): Draft {
   try {
-    const d = JSON.parse(localStorage.getItem(key(root)) ?? 'null') as Draft | null;
+    const d = JSON.parse(localStorage.getItem(key) ?? 'null') as Draft | null;
     return d && Array.isArray(d.ops) ? { ops: d.ops, note: typeof d.note === 'string' ? d.note : '' } : EMPTY;
   } catch {
     return EMPTY;
@@ -27,6 +26,7 @@ export function withOp(ops: ProposalOp[], op: ProposalOp): ProposalOp[] {
   const same = (o: ProposalOp) =>
     (op.kind === 'renameFile' && o.kind === 'renameFile' && o.path === op.path)
     || (op.kind === 'renameSymbol' && o.kind === 'renameSymbol' && o.symbolId === op.symbolId)
+    || (op.kind === 'editFile' && o.kind === 'editFile' && o.path === op.path)
     || (op.kind === 'addFile' && o.kind === 'addFile' && o.path === op.path)
     || (op.kind === 'addEdge' && o.kind === 'addEdge' && o.from === op.from && o.to === op.to)
     || (op.kind === 'addSymbol' && o.kind === 'addSymbol' && o.file === op.file && o.name === op.name && o.parent === op.parent);
@@ -41,20 +41,22 @@ export function withoutOp(ops: ProposalOp[], id: string): ProposalOp[] {
   return rest.filter((o) => !((o.kind === 'addEdge' && (o.from === gone.path || o.to === gone.path)) || (o.kind === 'addSymbol' && o.file === gone.path)));
 }
 
-/** The changes being drawn, kept across reloads (localStorage of the local UI only) until confirmed or discarded. */
-export function useDraft(root: string | undefined) {
+/** The changes being drawn in one session (`key`), kept across reloads (localStorage of the local UI only) until confirmed or discarded. */
+export function useDraft(key: string | undefined) {
   const [draft, setDraft] = useState<Draft>(EMPTY);
-  useEffect(() => { if (root) setDraft(load(root)); }, [root]);
+  useEffect(() => { if (key) setDraft(load(key)); }, [key]);
   const update = useCallback((fn: (d: Draft) => Draft) => {
     setDraft((d) => {
       const next = fn(d);
-      if (root) {
-        if (next.ops.length || next.note) localStorage.setItem(key(root), JSON.stringify(next));
-        else localStorage.removeItem(key(root));
+      if (key) {
+        try {
+          if (next.ops.length || next.note) localStorage.setItem(key, JSON.stringify(next));
+          else localStorage.removeItem(key);
+        } catch { /* storage full: the draft lives until the page is closed */ }
       }
       return next;
     });
-  }, [root]);
+  }, [key]);
   return {
     draft,
     add: useCallback((op: NewOp) => update((d) => ({ ...d, ops: withOp(d.ops, { ...op, id: crypto.randomUUID() } as ProposalOp) })), [update]),
@@ -70,19 +72,21 @@ export function opLabel(op: ProposalOp): string {
   switch (op.kind) {
     case 'renameFile': return `Rename file ${op.path} → ${op.to}`;
     case 'renameSymbol': return `Rename ${tail(op.symbolId)} → ${op.to} (${op.symbolId.slice(0, op.symbolId.indexOf('#'))})`;
+    case 'editFile': return `Edit ${op.path}`;
     case 'addFile': return `New file ${op.path}`;
     case 'addSymbol': return `${op.symbolKind === 'class' ? 'New class' : op.symbolKind === 'method' ? 'New method' : 'New function'} ${op.parent ? `${op.parent}.` : ''}${op.name} in ${op.file}`;
     case 'addEdge': return `Link ${op.from} → ${op.to}`;
   }
 }
 
-/** An operation as the plan lists it: what to do, then the detail. */
+/** An operation as the panel lists it: what to do, then the detail. */
 export function opText(op: ProposalOp): { title: string; detail?: string } {
   const name = (path: string) => path.slice(path.lastIndexOf('/') + 1);
   const file = (id: string) => id.slice(0, id.indexOf('#'));
   switch (op.kind) {
     case 'renameFile': return { title: `Rename ${name(op.path)} to ${name(op.to)}`, detail: `${op.path} → ${op.to}` };
     case 'renameSymbol': return { title: `Rename ${op.symbolId.slice(op.symbolId.indexOf('#') + 1)} to ${op.to}`, detail: file(op.symbolId) };
+    case 'editFile': return { title: `Change the code of ${name(op.path)}`, detail: op.path };
     case 'addFile': return { title: `Create ${name(op.path)}`, detail: op.description ?? op.path };
     case 'addSymbol': return { title: `Add ${op.parent ? `${op.parent}.` : ''}${op.name}${op.symbolKind === 'class' ? '' : '()'} to ${name(op.file)}`, detail: op.description };
     case 'addEdge': return { title: `Make ${name(op.from)} use ${name(op.to)}`, detail: op.note };
@@ -94,6 +98,8 @@ export interface FileMark {
   /** The file does not exist yet */
   isNew?: boolean;
   renameTo?: string;
+  /** Its code has been changed by hand */
+  edited?: boolean;
   /** Symbols proposed (added or renamed) in it */
   symbols: number;
 }
@@ -112,18 +118,21 @@ export function overlay(files: LiveFile[], edges: GraphEdge[], ops: ProposalOp[]
   const marks: Record<string, FileMark> = {};
   const mark = (path: string) => (marks[path] ??= { symbols: 0 });
   const have = new Set(files.map((f) => f.path));
-  const edgeIds = new Set(edges.map((e) => e.id));
+  const gone = new Set(files.filter((f) => f.status === 'removed').map((f) => f.path));
+  const edgeIds = new Set(edges.filter((e) => e.status !== 'removed').map((e) => e.id));
   const ghosts: LiveFile[] = [];
   const links: GraphEdge[] = [];
   const proposedEdges = new Set<string>();
   for (const op of ops) {
     if (op.kind === 'addFile') {
-      if (have.has(op.path)) continue;
-      have.add(op.path);
+      if (have.has(op.path) && !gone.has(op.path)) continue;
       mark(op.path).isNew = true;
+      if (have.has(op.path)) continue; // removed by the changes on screen: proposed again in its place
+      have.add(op.path);
       const slash = op.path.lastIndexOf('/');
       ghosts.push({ path: op.path, folder: slash < 0 ? '.' : op.path.slice(0, slash), status: 'unchanged', additions: 0, deletions: 0, symbols: [] });
     } else if (op.kind === 'renameFile') mark(op.path).renameTo = op.to;
+    else if (op.kind === 'editFile') mark(op.path).edited = true;
     else if (op.kind === 'addSymbol') mark(op.file).symbols++;
     else if (op.kind === 'renameSymbol') mark(op.symbolId.slice(0, op.symbolId.indexOf('#'))).symbols++;
   }
@@ -134,13 +143,13 @@ export function overlay(files: LiveFile[], edges: GraphEdge[], ops: ProposalOp[]
     proposedEdges.add(id);
     links.push({ id, from: op.from, to: op.to, kinds: [], status: 'unchanged' });
   }
-  return { files: ghosts.length ? [...files, ...ghosts] : files, edges: links.length ? [...edges, ...links] : edges, marks, proposedEdges };
+  return { files: ghosts.length ? [...files, ...ghosts] : files, edges: links.length ? [...edges.filter((e) => !proposedEdges.has(e.id)), ...links] : edges, marks, proposedEdges };
 }
 
 /** Every file an operation is about. */
 export function opFiles(op: ProposalOp): string[] {
   switch (op.kind) {
-    case 'renameFile': case 'addFile': return [op.path];
+    case 'renameFile': case 'addFile': case 'editFile': return [op.path];
     case 'renameSymbol': return [op.symbolId.slice(0, op.symbolId.indexOf('#'))];
     case 'addSymbol': return [op.file];
     case 'addEdge': return [op.from, op.to];

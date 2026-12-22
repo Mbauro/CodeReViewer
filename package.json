@@ -13,7 +13,8 @@
     "postinstall": "node scripts/fix-pty.mjs",
     "desktop": "npm run build && electron dist/desktop/main.js",
     "desktop:start": "electron dist/desktop/main.js",
-    "desktop:pack": "npm run build && electron-builder --mac dir"
+    "desktop:pack": "npm run build && electron-builder --mac dir",
+    "desktop:install": "npm run desktop:pack && bash scripts/install-mac.sh"
   },
   "keywords": [
     "pr",
@@ -25,7 +26,12 @@
   "type": "module",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/merge": "^6.13.0",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.4",
     "chokidar": "^4.0.3",
+    "codemirror": "^6.0.2",
     "commander": "^14.0.3",
     "diff": "^9.0.0",
     "diff2html": "^3.5.0",
@@ -84,6 +90,7 @@
     "mac": {
       "target": "dir",
       "identity": null,
+      "icon": "build/icon.png",
       "category": "public.app-category.developer-tools"
     }
   }

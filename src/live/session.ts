@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { ChangeStatus, CodeSymbol, ProjectModel } from '../model/types.js';
 import type { AgentRun, Proposal } from '../model/proposal.js';
 import { fulfilled, proposalPrompt } from './proposal.js';
-import { startAgent } from './agentRun.js';
+import { AgentRunner } from './runner.js';
 import type { Diagram, EdgeChange, FlowView, FunctionFlowView, SymbolChange } from '../model/review.js';
 import { functionFlowView, type FunctionFlowOptions } from '../analysis/functionFlow.js';
 import { EMPTY_IMPACT, type AgentInfo, type LiveEvent, type LiveState, type TimelineEntry } from '../model/live.js';
@@ -26,11 +26,9 @@ const DEBOUNCE_MS = 150;
 const MAX_WAIT_MS = 1000;
 const MAX_TIMELINE = 500;
 const HOOK_WINDOW_MS = 3000;
-const MAX_RUN_LOG = 300;
 export const IMPACT_DEPTH = 6;
 
-/** A proposal was confirmed while the agent is still working on the previous one. */
-export class RunBusyError extends Error {}
+export { RunBusyError } from './runner.js';
 
 interface Comparison {
   symbols: SymbolChange[];
@@ -61,13 +59,25 @@ export class LiveSession {
   private lineStats = new Map<string, { additions: number; deletions: number }>();
   /** The baseline as a project, built when a definition is first looked up in it */
   private baseProject: Project | null = null;
-  private agent: { stop: () => void } | null = null;
+  private runner: AgentRunner;
 
   private constructor(
     private analyzer: IncrementalAnalyzer,
     private baseModel: ProjectModel,
     private baseText: Map<string, string>,
   ) {
+    this.runner = new AgentRunner(analyzer.root, {
+      onRun: (run) => {
+        if (run.id !== this.current.run?.id) this.current = { ...this.current, runLog: [] };
+        this.setRun(run);
+      },
+      onOutput: (runId, line) => {
+        this.current = { ...this.current, runLog: this.runner.log };
+        this.emit({ type: 'runOutput', runId, line });
+      },
+      // The last writes may still be waiting to be analyzed
+      settle: () => this.flush(),
+    });
     this.comparison = this.compare();
     this.current = {
       rev: 0, root: analyzer.root, startedAt: new Date().toISOString(),
@@ -275,40 +285,16 @@ export class LiveSession {
 
   /** Hands a confirmed proposal to Claude Code, which edits the watched tree; its writes show up as ordinary steps. */
   startRun(proposal: Proposal): AgentRun {
-    if (this.current.run?.status === 'running') throw new RunBusyError('The agent is still working on the previous proposal');
-    const id = randomBytes(8).toString('hex');
-    // Later rounds continue the conversation of the previous one, so the agent remembers what it did
-    const resume = this.current.run?.sessionId;
-    this.current = { ...this.current, runLog: [] };
-    this.setRun({ id, status: 'running', startedAt: new Date().toISOString(), ops: proposal.ops, done: [], fromRev: this.current.rev });
-    const mine = () => (this.current.run?.id === id ? this.current.run : null);
-    this.agent = startAgent(this.root, this.prompt(proposal), resume, {
-      onSession: (sessionId) => { const run = mine(); if (run) this.setRun({ ...run, sessionId }); },
-      onOutput: (line) => {
-        if (!mine()) return;
-        this.current = { ...this.current, runLog: [...(this.current.runLog ?? []), line].slice(-MAX_RUN_LOG) };
-        this.emit({ type: 'runOutput', runId: id, line });
-      },
-      onEnd: (result) => {
-        const run = mine();
-        if (!run) return;
-        this.agent = null;
-        // The last writes may still be waiting to be analyzed
-        void this.flush().catch(() => {}).then(() => {
-          const latest = mine();
-          if (latest) this.setRun({ ...latest, ...result, endedAt: new Date().toISOString() });
-        });
-      },
-    });
+    this.runner.start(this.prompt(proposal), proposal.ops, this.current.rev);
     return this.current.run!;
   }
 
   stopRun() {
-    this.agent?.stop();
+    this.runner.stop();
   }
 
   private setRun(run: AgentRun) {
-    const done = run.ops.filter((op) => fulfilled(op, this.analyzer.model, run.ops)).map((op) => op.id);
+    const done = run.ops.filter((op) => fulfilled(op, this.analyzer.model, run.ops, (f) => this.analyzer.text(f))).map((op) => op.id);
     const next = { ...run, done };
     this.current = { ...this.current, run: next };
     this.emit({ type: 'run', run: next });
@@ -318,7 +304,7 @@ export class LiveSession {
   private refreshRun() {
     const run = this.current.run;
     if (!run) return;
-    const done = run.ops.filter((op) => fulfilled(op, this.analyzer.model, run.ops)).map((op) => op.id);
+    const done = run.ops.filter((op) => fulfilled(op, this.analyzer.model, run.ops, (f) => this.analyzer.text(f))).map((op) => op.id);
     if (done.join('\n') !== run.done.join('\n')) this.setRun(run);
   }
 
@@ -380,7 +366,7 @@ export class LiveSession {
 
   async close() {
     if (this.timer) clearTimeout(this.timer);
-    this.agent?.stop();
+    this.runner.stop();
     this.stopWatchingGit?.();
     await this.stopWatching?.();
     this.listeners.clear();
