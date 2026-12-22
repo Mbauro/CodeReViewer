@@ -31,8 +31,49 @@ npm link        # makes the `codereviewer` command available
 ## Usage
 
 ```bash
-codereviewer /path/to/repo        # opens the browser on the current branch
+codereviewer /path/to/project     # opens the project in the desktop app (without a path: the current folder)
 ```
+
+Everything is in one window: the live graph, the plan, the branch / PR review and the terminals where you talk to the
+agents. The command returns right away and the app stays open; if it is already running, the project opens in a new
+window of it. The desktop app is made for macOS.
+
+- **Live**, **Plan** and **Review**, in the bar on the left, are described below, each with its own local
+  server; switching does not lose their state. *Review* is disabled when the folder is not in a git repository.
+- **Terminal**: closed until you open it from the bar on the left. A login shell in the project folder, on the right or at the bottom, with tabs (⌘T). **Start agent**
+  types into the active terminal the command written next to it (`claude`, or `cursor-agent`…, remembered between
+  runs): the agent is its real CLI, with login, slash commands and MCP. Every file it writes shows up in the graph.
+- **Label steps**: installs or removes the Claude Code hooks of the project (like `codereviewer hooks install`),
+  only when you ask. Applies to Claude Code sessions started afterwards.
+- **New baseline** in Live, or **File → New Baseline** (⇧⌘B): starts again from the code as it is now, without closing the terminals.
+- **File → Open Project…** (⌘O), **Open Recent**, or the name of the project at the top: choose the
+  folder and the app asks where to open it. *In this window* replaces the current project (its terminals are
+  closed); *In a new process* starts a second, independent copy of the app, with its own window and its own layout
+  preferences.
+
+The terminal talks to the app over Electron IPC, not HTTP: no shell is reachable from a local port, and the two
+framed interfaces have no access to the terminal. The window loads local pages only; external links open in the
+browser.
+
+From the sources, or to have an app to put in the Dock:
+
+```bash
+npm run desktop -- <project-folder>      # builds and opens the app (without a folder: the last project, or the folder picker)
+npm run desktop:start -- <folder>        # as above, without rebuilding
+npm run desktop:pack                     # creates release/mac-*/CodeReViewer.app (unsigned, for personal use)
+```
+
+### In the browser
+
+```bash
+codereviewer /path/to/repo --browser     # Review, on the current branch
+codereviewer live /path/to/project       # Live and Plan
+```
+
+The interfaces are the same, without the terminals. `--base`, `--head`, `--pr`, `--port`, `--no-open` and `--classic`
+always use the browser: the app does not take them yet, there you choose what to compare in *Review*.
+
+## Review: a branch or a pull request
 
 On the left there is what changes: the **endpoints** touched, the files, and the **impact map**. The review opens on
 the first changed endpoint, with the steps it ran **before** and the ones it runs **after** side by side, and under
@@ -56,7 +97,7 @@ At the top you choose what to look at:
 Remote branches are those already fetched: run `git fetch` to update them.
 
 ```bash
-# open a comparison or a PR directly
+# open a comparison or a PR directly, in the browser
 codereviewer /path/to/repo --base develop --head feature/avatar
 codereviewer /path/to/repo --pr 123
 
@@ -64,7 +105,8 @@ codereviewer /path/to/repo --pr 123
 #   -b, --base <ref>    default: the one chosen last in the UI, else origin/HEAD, main or master
 #   -h, --head <ref>    default: the current branch
 #   -p, --port <n>      default: 4870
-#   --no-open           do not open the browser
+#   --no-open           only start the server, without opening the browser
+#   --browser           the browser instead of the app, on the current branch
 #   --classic           the old interface (overview + Mermaid diagrams of modules and calls)
 ```
 
@@ -79,6 +121,8 @@ node dist/cli.js test/fixtures/out --base main --head feature
 ```
 
 ## Live mode: watching an AI agent change the code
+
+*Live* in the app, or in the browser:
 
 ```bash
 codereviewer live <project-folder>      # options: -p/--port, --no-open
@@ -141,35 +185,6 @@ hooks that notify the live session watching that folder: every step is labeled w
 and the node already pulses when the agent is about to write. The hook prints nothing, runs in the background and
 always exits with 0: if no live session is running it does nothing.
 
-## Desktop app (macOS)
-
-Everything in one window, without a browser: the live graph, the branch / PR comparison and the terminals where you
-talk to the agents.
-
-```bash
-npm run desktop -- <project-folder>      # builds and opens the app (without a folder: the last project, or the folder picker)
-npm run desktop:start -- <folder>        # as above, without rebuilding
-npm run desktop:pack                     # creates release/mac-*/CodeReViewer.app (unsigned, for personal use)
-```
-
-- **Live**, **Plan** and **Review**, in the bar on the left, are the same interfaces as the CLI (`codereviewer live` and
-  `codereviewer <repo>`), each with its own local server; switching does not lose their state. *Review* is disabled when the folder is not in a
-  git repository.
-- **Terminal**: closed until you open it from the bar on the left. A login shell in the project folder, on the right or at the bottom, with tabs (⌘T). **Start agent**
-  types into the active terminal the command written next to it (`claude`, or `cursor-agent`…, remembered between
-  runs): the agent is its real CLI, with login, slash commands and MCP. Every file it writes shows up in the graph.
-- **Label steps**: installs or removes the Claude Code hooks of the project (like `codereviewer hooks install`),
-  only when you ask. Applies to Claude Code sessions started afterwards.
-- **New baseline** in Live, or **File → New Baseline** (⇧⌘B): starts again from the code as it is now, without closing the terminals.
-- **File → Open Project…** (⌘O), **Open Recent**, or the name of the project at the top: choose the
-  folder and the app asks where to open it. *In this window* replaces the current project (its terminals are
-  closed); *In a new process* starts a second, independent copy of the app, with its own window and its own layout
-  preferences.
-
-The terminal talks to the app over Electron IPC, not HTTP: no shell is reachable from a local port, and the two
-framed interfaces have no access to the terminal. The window loads local pages only; external links open in the
-browser.
-
 ## Privacy
 
 - The server listens on `127.0.0.1` only, checks the `Host` header and accepts JSON bodies only.
@@ -200,7 +215,7 @@ To add a language, implement `LanguageAdapter` (`src/languages/adapter.ts`) prod
 ```bash
 npm test             # vitest: analysis, diagrams (snapshots), diff parser, Claude client against a mock
 npm run typecheck
-npm run dev -- <repo> --base main --head feature   # server from sources (needs `npm run build:web`)
+npm run dev -- <repo> --base main --head feature   # browser UI, server from sources (needs `npm run build:web`)
 npm run dev -- live <folder>                        # live mode from sources
 ```
 

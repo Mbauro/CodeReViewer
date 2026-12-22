@@ -11,21 +11,28 @@ import { Workspace } from './compare/workspace.js';
 import type { CompareSelection } from './model/compare.js';
 import { installHooks, uninstallHooks } from './live/hooks.js';
 import { publishSession } from './live/registry.js';
+import { launchDesktop, needsBrowser } from './desktop/launch.js';
 
 const program = new Command()
   .name('codereviewer')
   .enablePositionalOptions() // options after a subcommand belong to it (both have --port)
-  .description('Visual review of a branch or pull request: project graph of what changed and what it impacts, diffs, UML and flow diagrams, optional explanations by Claude. Runs locally.')
-  .argument('[repo]', 'path to the git repository', '.')
+  .description('Opens a project in the desktop app: live graph, plan, review of branches and pull requests, terminals. With --browser, or when a comparison is named (--base, --head, --pr), opens the review in the browser. Runs locally.')
+  .argument('[folder]', 'project folder', '.')
+  .option('--browser', 'open the review in the browser instead of the desktop app')
   .option('-b, --base <ref>', 'base branch/commit (default: origin/HEAD, main or master)')
   .option('-h, --head <ref>', 'head branch/commit', 'HEAD')
   .option('--pr <number>', 'GitHub pull request number (uses the `gh` CLI and fetches from the remote)')
   .option('--remote <name>', 'remote used with --pr', 'origin')
-  .option('-p, --port <number>', 'port for the local UI', '4870')
-  .option('--no-open', 'do not open the browser')
+  .option('-p, --port <number>', 'port for the local UI (browser)', '4870')
+  .option('--no-open', 'only start the server of the browser UI, without opening it')
   .helpOption('--help', 'display help')
   .option('--classic', 'open the previous review UI (overview, Mermaid module and call graphs) for the given refs')
-  .action(async (repoArg: string, opts: { base?: string; head: string; pr?: string; remote: string; port: string; open: boolean; classic?: boolean }) => {
+  .action(async (repoArg: string, opts: { base?: string; head: string; pr?: string; remote: string; port: string; open: boolean; classic?: boolean; browser?: boolean }, command: Command) => {
+    const typed = <T>(name: string, value: T) => (command.getOptionValueSource(name) === 'cli' ? value : undefined);
+    if (!needsBrowser({ ...opts, head: typed('head', opts.head), port: typed('port', opts.port) })) {
+      console.log(`CodeReViewer: opening ${await launchDesktop(repoArg)} in the app (use --browser for the browser)`);
+      return;
+    }
     const repo = await repoRoot(repoArg);
     const apiKey = process.env.ANTHROPIC_API_KEY;
     const log = (m: string) => console.log(`  • ${m}`);

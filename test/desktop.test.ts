@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { cleanAgentCommand, DEFAULT_AGENT_COMMAND, DesktopSettings } from '../src/desktop/projects.js';
 import { MAX_TERMINALS, PtyManager, shellEnv, type PtyLike, type PtySpawnOptions } from '../src/desktop/pty.js';
 import { hooksInstalled, mergeHooks, uninstallHooks } from '../src/live/hooks.js';
+import { launchDesktop, needsBrowser } from '../src/desktop/launch.js';
 
 class FakePty implements PtyLike {
   written: string[] = [];
@@ -141,5 +142,18 @@ describe('hooksInstalled', () => {
     expect(await hooksInstalled(repo)).toBe(true);
     await uninstallHooks(repo);
     expect(await hooksInstalled(repo)).toBe(false);
+  });
+});
+
+describe('codereviewer <folder>', () => {
+  it('opens the app, unless something only the browser can show is asked for', () => {
+    expect(needsBrowser({ open: true })).toBe(false);
+    for (const o of [{ browser: true }, { classic: true }, { base: 'main' }, { head: 'x' }, { pr: '3' }, { port: '4870' }, { open: false }]) {
+      expect(needsBrowser(o)).toBe(true);
+    }
+  });
+
+  it('says so when the path is not a folder', async () => {
+    await expect(launchDesktop('/nonexistent/project')).rejects.toThrow('is not a folder');
   });
 });
